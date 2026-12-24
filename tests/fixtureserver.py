@@ -61,7 +61,7 @@ def serve(
     )
     base = f"http://127.0.0.1:{server.server_address[1]}"
     server.RequestHandlerClass = functools.partial(_Handler, feed_dir, base, capture)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         yield base

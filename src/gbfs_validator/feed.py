@@ -8,6 +8,8 @@ is what JSON.stringify does on the other side.
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
+from itertools import chain, islice
 from typing import Any
 from urllib.parse import urljoin
 
@@ -30,6 +32,8 @@ from gbfs_validator.versions import files_for, gbfs_required
 # Upstream's /gbfs.json$/ leaves the dot unescaped, so it also matches
 # "gbfs_json" or "gbfsXjson" (gbfs.js:424).
 _AUTODISCOVERY = re.compile(r"gbfs.json\Z")
+
+MAX_CONCURRENT_FETCHES = 8
 
 
 class GBFS:
@@ -118,18 +122,28 @@ class GBFS:
             out["version"] = reported
         return out
 
-    def get_file(self, file_type: str, required: bool) -> dict[str, Any]:
-        if self.auto_discovery is None:
-            return self._get_flat_file(file_type, required)
+    def _fetch_files(self, wanted: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        types = [file["file"] for file in wanted]
+        required = [file["required"] for file in wanted]
+        with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_FETCHES) as pool:
+            if self.auto_discovery is None:
+                return list(pool.map(self._get_flat_file, types, required))
 
-        version = self.version or member(self.auto_discovery, "version")
-        data = member(self.auto_discovery, "data")
-        return {
-            "file": f"{file_type}.json",
-            "body": [self._fetch_entry(e) for e in feed_entries(data, file_type, version)],
-            "required": required,
-            "type": file_type,
-        }
+            version = self.version or member(self.auto_discovery, "version")
+            data = member(self.auto_discovery, "data")
+            entries = [feed_entries(data, file_type, version) for file_type in types]
+            fetched = pool.map(self._fetch_entry, chain.from_iterable(entries))
+            return [
+                {
+                    "file": f"{file_type}.json",
+                    "body": list(islice(fetched, len(file_entries))),
+                    "required": is_required,
+                    "type": file_type,
+                }
+                for file_type, is_required, file_entries in zip(
+                    types, required, entries, strict=True
+                )
+            ]
 
     def _fetch_entry(self, entry: dict[str, Any]) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -213,7 +227,7 @@ class GBFS:
             "summary": {},
             "gbfsResult": gbfs_result,
             "gbfsVersion": version,
-            "files": [self.get_file(f["file"], f["required"]) for f in wanted],
+            "files": self._fetch_files(wanted),
         }
 
     def validation(self) -> dict[str, Any]:

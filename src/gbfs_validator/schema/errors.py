@@ -6,6 +6,7 @@ against upstream's output, so the shape is part of the contract.
 
 from __future__ import annotations
 
+import functools
 from typing import Any
 from urllib.parse import quote
 
@@ -31,6 +32,7 @@ def escape_pointer(token: str) -> str:
     return token.replace("~", "~0").replace("/", "~1")
 
 
+@functools.lru_cache(maxsize=4096)
 def escape_fragment(token: str) -> str:
     """AJV's schemaPath escaping: pointer-escape, then encodeURIComponent.
 
