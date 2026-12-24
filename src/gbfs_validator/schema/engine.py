@@ -46,8 +46,6 @@ class Walker:
 
         first_own_error = len(out)
 
-        # A failed `type` does not stop the other keywords: AJV keeps going and
-        # each keyword family is a no-op on the wrong instance type anyway.
         if "type" in schema:
             _check_type(schema["type"], instance, ipath, spath, out)
 
@@ -59,7 +57,6 @@ class Walker:
             if name in schema:
                 apply(self.walk, schema, instance, ipath, spath, out)
 
-        # ajv-errors rewrites errors the keywords above produced, so it runs last.
         if "errorMessage" in schema:
             apply_error_message(schema, ipath, spath, out, first_own_error)
 
