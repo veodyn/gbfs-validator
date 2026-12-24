@@ -4,11 +4,13 @@ plus the two structural ones that recurse through the `walk` callback.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from gbfs_validator.schema.errors import error, escape_fragment, escape_pointer
 from gbfs_validator.schema.formats import FORMATS
 from gbfs_validator.schema.jsontypes import is_number, json_eq, search
+from gbfs_validator.schema.predicate import Predicate
 
 Errors = list[dict[str, Any]]
 
@@ -173,6 +175,8 @@ def _property_checks(
     has_additional = "additionalProperties" in schema
 
     for key, value in instance.items():
+        if not (key in props or patterns or has_additional):
+            continue
         kpath = ipath + "/" + escape_pointer(key)
         matched = False
         if key in props:
@@ -200,7 +204,13 @@ def _property_checks(
 
 
 def array_checks(
-    walk: Walk, schema: dict[str, Any], instance: object, ipath: str, spath: str, out: Errors
+    walk: Walk,
+    item_predicate: Callable[[object], Predicate],
+    schema: dict[str, Any],
+    instance: object,
+    ipath: str,
+    spath: str,
+    out: Errors,
 ) -> None:
     if not isinstance(instance, list):
         return
@@ -213,9 +223,11 @@ def array_checks(
     items = schema.get("items")
     if isinstance(items, list):
         _tuple_items(walk, schema, items, instance, ipath, spath, out)
-    elif items is not None:
+    elif items is not None and instance:
+        is_valid = item_predicate(items)
         for i, value in enumerate(instance):
-            walk(items, value, f"{ipath}/{i}", spath + "/items", out)
+            if not is_valid(value):
+                walk(items, value, f"{ipath}/{i}", spath + "/items", out)
 
 
 def _tuple_items(

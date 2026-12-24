@@ -156,7 +156,9 @@ def apply_contains(
     )
 
 
-def apply_error_message(schema: dict[str, Any], ipath: str, spath: str, out: Errors) -> None:
+def apply_error_message(
+    schema: dict[str, Any], ipath: str, spath: str, out: Errors, first_own_error: int
+) -> None:
     """ajv-errors, in its two forms.
 
     A string replaces every error from this subschema with one message; an
@@ -164,7 +166,7 @@ def apply_error_message(schema: dict[str, Any], ipath: str, spath: str, out: Err
     """
     message = schema["errorMessage"]
     if isinstance(message, str):
-        _collapse_subschema(message, ipath, spath, out)
+        _collapse_subschema(message, ipath, spath, out, first_own_error)
         return
     if not isinstance(message, dict):
         return
@@ -173,7 +175,7 @@ def apply_error_message(schema: dict[str, Any], ipath: str, spath: str, out: Err
         return
     kept: Errors = []
     replaced: dict[str, Errors] = {}
-    for e in out:
+    for e in out[first_own_error:]:
         prop = e["params"].get("missingProperty")
         if _is_local_required(e, ipath, spath) and prop in mapping:
             replaced.setdefault(prop, []).append(e)
@@ -181,7 +183,7 @@ def apply_error_message(schema: dict[str, Any], ipath: str, spath: str, out: Err
             kept.append(e)
     if not replaced:
         return
-    out[:] = kept
+    out[first_own_error:] = kept
     for prop, originals in replaced.items():
         for original in originals:
             # ajv-errors marks the error it consumed rather than dropping it.
@@ -197,20 +199,23 @@ def apply_error_message(schema: dict[str, Any], ipath: str, spath: str, out: Err
         )
 
 
-def _collapse_subschema(message: str, ipath: str, spath: str, out: Errors) -> None:
+def _collapse_subschema(
+    message: str, ipath: str, spath: str, out: Errors, first_own_error: int
+) -> None:
     """String form: one message for everything this subschema produced.
 
     An error a nested errorMessage already customized is left alone, which is
     why the inner message survives when an outer one also matches.
     """
     prefix = spath + "/"
+    own = out[first_own_error:]
     consumed = [
-        e for e in out if e["schemaPath"].startswith(prefix) and e["keyword"] != "errorMessage"
+        e for e in own if e["schemaPath"].startswith(prefix) and e["keyword"] != "errorMessage"
     ]
     if not consumed:
         return
     taken = {id(e) for e in consumed}
-    out[:] = [e for e in out if id(e) not in taken]
+    out[first_own_error:] = [e for e in own if id(e) not in taken]
     for original in consumed:
         original["emUsed"] = True
     out.append(error(ipath, spath + "/errorMessage", "errorMessage", {"errors": consumed}, message))

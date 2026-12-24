@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import http.client
 import json
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from typing import Any
 
 from gbfs_validator.constants.error_ids import AppError, ErrorIds
@@ -137,13 +139,17 @@ class Fetcher:
             request = (
                 urllib.request.Request(url)
                 if scheme == "file"
-                else urllib.request.Request(url, headers=self.headers)
+                else urllib.request.Request(
+                    url, headers={"Accept-Encoding": "gzip", **self.headers}
+                )
             )
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return response.read()
+                raw = response.read()
+                encoding = response.headers.get("Content-Encoding") or ""
+            return gzip.decompress(raw) if encoding.strip().lower() == "gzip" else raw
         except urllib.error.HTTPError as exc:
             raise FetchError(
                 url, f"{url} returned HTTP {exc.code}", ErrorIds.FETCH_BAD_STATUS
             ) from exc
-        except (http.client.HTTPException, OSError, ValueError) as exc:
+        except (http.client.HTTPException, OSError, ValueError, EOFError, zlib.error) as exc:
             raise FetchError(url, f"could not fetch {url}: {exc}") from exc

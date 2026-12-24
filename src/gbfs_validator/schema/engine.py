@@ -14,41 +14,54 @@ from gbfs_validator.schema.applicators import APPLICATORS, apply_error_message
 from gbfs_validator.schema.errors import error
 from gbfs_validator.schema.jsontypes import is_type
 from gbfs_validator.schema.keywords import Errors, array_checks, object_checks, scalar_checks
+from gbfs_validator.schema.predicate import Predicate, build_predicate
 
 
 def validate_schema(schema: dict[str, Any], instance: object) -> Errors:
     out: Errors = []
-    _walk(schema, instance, "", "#", out)
+    Walker().walk(schema, instance, "", "#", out)
     return out
 
 
-def _walk(schema: object, instance: object, ipath: str, spath: str, out: Errors) -> None:
-    if schema is True:
-        return
-    if schema is False:
-        out.append(
-            error(ipath, spath + "/false schema", "false schema", {}, "boolean schema is false")
-        )
-        return
-    if not isinstance(schema, dict) or not schema:
-        return
+class Walker:
+    def __init__(self) -> None:
+        self._item_predicates: dict[int, Predicate] = {}
 
-    # A failed `type` does not stop the other keywords: AJV keeps going and
-    # each keyword family is a no-op on the wrong instance type anyway.
-    if "type" in schema:
-        _check_type(schema["type"], instance, ipath, spath, out)
+    def item_predicate(self, schema: object) -> Predicate:
+        key = id(schema)
+        if key not in self._item_predicates:
+            self._item_predicates[key] = build_predicate(schema)
+        return self._item_predicates[key]
 
-    scalar_checks(schema, instance, ipath, spath, out)
-    object_checks(_walk, schema, instance, ipath, spath, out)
-    array_checks(_walk, schema, instance, ipath, spath, out)
+    def walk(self, schema: object, instance: object, ipath: str, spath: str, out: Errors) -> None:
+        if schema is True:
+            return
+        if schema is False:
+            out.append(
+                error(ipath, spath + "/false schema", "false schema", {}, "boolean schema is false")
+            )
+            return
+        if not isinstance(schema, dict) or not schema:
+            return
 
-    for name, apply in APPLICATORS.items():
-        if name in schema:
-            apply(_walk, schema, instance, ipath, spath, out)
+        first_own_error = len(out)
 
-    # ajv-errors rewrites errors the keywords above produced, so it runs last.
-    if "errorMessage" in schema:
-        apply_error_message(schema, ipath, spath, out)
+        # A failed `type` does not stop the other keywords: AJV keeps going and
+        # each keyword family is a no-op on the wrong instance type anyway.
+        if "type" in schema:
+            _check_type(schema["type"], instance, ipath, spath, out)
+
+        scalar_checks(schema, instance, ipath, spath, out)
+        object_checks(self.walk, schema, instance, ipath, spath, out)
+        array_checks(self.walk, self.item_predicate, schema, instance, ipath, spath, out)
+
+        for name, apply in APPLICATORS.items():
+            if name in schema:
+                apply(self.walk, schema, instance, ipath, spath, out)
+
+        # ajv-errors rewrites errors the keywords above produced, so it runs last.
+        if "errorMessage" in schema:
+            apply_error_message(schema, ipath, spath, out, first_own_error)
 
 
 def _check_type(

@@ -198,11 +198,13 @@ and mostly a copy of the feed you already have. `--include-schema` restores
 the schema. This is a CLI concern only: the Python API returns the full
 report.
 
-**Files are fetched one at a time**, not with `Promise.all`. All files are
-still collected before any cross-file rule runs, so reports are unaffected.
+**At most eight files are fetched at a time**, where upstream's `Promise.all`
+requests every file at once. All files are still collected, in a fixed order,
+before any cross-file rule runs, so reports are unaffected. A custom `fetcher`
+passed to `GBFS` is called from several threads.
 
-**HTTP is urllib's**: no retries, a 30 second timeout, no compression
-negotiation. Any failure, network or status or decode, becomes `exists: false`
+**HTTP is urllib's**: no retries, a 30 second timeout, and gzip as the only
+compression it asks for. Any failure, network or status or decode, becomes `exists: false`
 for that file, which is what upstream's `catch` does.
 
 **Message strings are mimicked, not guaranteed.** AJV's wording is reproduced
@@ -253,9 +255,9 @@ python -m pytest -q
 ruff check . && ruff format --check . && pyright
 ```
 
-336 tests, no Node required: the oracles are committed, so the suite checks
+558 tests, no Node required: the oracles are committed, so the suite checks
 against what upstream said rather than needing upstream present. Branch
-coverage is 93%.
+coverage is 95%.
 
 To run the parity harnesses you need the pinned clone and Node, at least 18
 because that is what upstream's `engines` field requires. CI uses 20, and the
